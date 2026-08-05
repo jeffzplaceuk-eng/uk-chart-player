@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111827"><title>UK Chart Player</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <main>
+    <header><p class="eyebrow">Your musical time machine</p><h1>UK Chart Player</h1><p>Choose a date, review that week's hits, then turn them into a private YouTube Music playlist.</p></header>
+    <section class="card controls" aria-labelledby="date-title">
+      <div><h2 id="date-title">Pick a chart date</h2><p class="muted">Any day in the week is fine.</p></div>
+      <form id="chart-form">
+        <label>Day<input id="day" inputmode="numeric" min="1" max="31" required></label>
+        <label>Month<select id="month"></select></label>
+        <label>Year<input id="year" inputmode="numeric" min="1952" max="2100" required></label>
+        <fieldset><legend>Chart size</legend><label><input type="radio" name="limit" value="5"> Top 5</label><label><input type="radio" name="limit" value="10" checked> Top 10</label><label><input type="radio" name="limit" value="20"> Top 20</label></fieldset>
+        <button class="primary" type="submit">Show chart</button>
+      </form>
+    </section>
+    <section id="status" class="status" aria-live="polite"></section>
+    <section id="results" class="card hidden">
+      <div class="result-head"><div><p class="eyebrow">Official Singles Chart</p><h2 id="week-title"></h2></div><button id="toggle-all" class="quiet">Deselect all</button></div>
+      <ol id="tracks"></ol>
+      <div class="actions"><a class="button quiet" id="connect" href="/api/auth-start">Connect Google</a><button id="match" class="primary">Find selected tracks</button></div>
+    </section>
+    <section id="matches-panel" class="card hidden"><h2>Check the YouTube matches</h2><p class="muted">Choose the best video for each song before creating your playlist.</p><div id="matches"></div><button id="create" class="primary wide">Create private playlist</button></section>
+  </main>
+  <script src="/public/app.js"></script>
+</body></html>

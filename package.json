@@ -1,0 +1,11 @@
+{
+  "name": "uk-chart-player",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "vercel dev",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": { "vercel": "latest" }
+}
