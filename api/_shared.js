@@ -37,22 +37,27 @@ function setCookie(res, name, value, maxAge = 3600) {
 async function youtube(req, path, options = {}) {
   const token = unseal(cookies(req).yt_session)?.access_token;
   if (!token) { const error = new Error('Google connection required'); error.status = 401; throw error; }
-  const response = await fetch(`https://www.googleapis.com/youtube/v3/${path}`, {
-    ...options,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
-  });
-  if (response.status === 204) return {};
-  const text = await response.text();
-  let data = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
-  if (!response.ok) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const response = await fetch(`https://www.googleapis.com/youtube/v3/${path}`, {
+      ...options,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
+    });
+    if (response.status === 204) return {};
+    const text = await response.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (response.ok) return data;
     const reason = data?.error?.errors?.[0]?.reason;
     const message = data?.error?.message || `Request failed with status ${response.status}`;
+    const transient = reason === 'SERVICE_UNAVAILABLE' || [429, 500, 502, 503, 504].includes(response.status);
+    if (transient && attempt < 3) {
+      await new Promise(resolve => setTimeout(resolve, 700 * (2 ** attempt)));
+      continue;
+    }
     const error = new Error(`YouTube${reason ? ` (${reason})` : ''}: ${message}`);
     error.status = response.status;
     throw error;
   }
-  return data;
 }
 
 module.exports = { baseUrl, seal, unseal, cookies, setCookie, youtube };
