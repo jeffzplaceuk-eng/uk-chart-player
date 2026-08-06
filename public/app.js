@@ -14,6 +14,21 @@ function status(text) {
   $('#status').textContent = text;
 }
 
+function matchStatus(text, connected = false) {
+  $('#match-status').textContent = text;
+  $('#match-status').classList.toggle('connected', connected);
+}
+
+async function refreshConnectionStatus() {
+  try {
+    const response = await fetch('/api/auth-status', { cache: 'no-store' });
+    const data = await response.json();
+    matchStatus(data.connected ? 'Google connected. You can find YouTube matches.' : 'Google is not connected. Connect Google before finding YouTube matches.', data.connected);
+  } catch {
+    matchStatus('Google connection status could not be checked. Use Connect Google if matching fails.');
+  }
+}
+
 function dateValue() {
   return `${$('#year').value}-${String($('#month').value).padStart(2, '0')}-${String($('#day').value).padStart(2, '0')}`;
 }
@@ -108,6 +123,7 @@ $('#chart-form').addEventListener('submit', async event => {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     renderChart(data.tracks, data.start, data.end);
+    await refreshConnectionStatus();
     status('');
   } catch (error) {
     status(error.message);
@@ -135,13 +151,16 @@ $('#match').addEventListener('click', async () => {
   if (!chosen.length) return status('Select at least one song.');
   $('#match').disabled = true;
   state.matches = [];
+  matchStatus('Checking Google connection and finding YouTube matches…');
   try {
     for (let index = 0; index < chosen.length; index++) {
       status(`Matching ${index + 1} of ${chosen.length}…`);
-      recordSearch();
-      updateSelectionSummary();
       const response = await fetch(`/api/youtube-search?q=${encodeURIComponent(`${chosen[index].artist} ${chosen[index].title} official audio`)}`);
       const data = await response.json();
+      if (response.status !== 401) {
+        recordSearch();
+        updateSelectionSummary();
+      }
       if (!response.ok) throw new Error(data.error);
       state.matches.push({ track: chosen[index], items: data.items });
     }
@@ -149,10 +168,13 @@ $('#match').addEventListener('click', async () => {
     $('#playlist-success').classList.add('hidden');
     $('#create').classList.remove('hidden');
     $('#matches-panel').classList.remove('hidden');
+    matchStatus('YouTube matches found.', true);
     status('');
     $('#matches-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
-    status(friendlyYouTubeError(error.message));
+    const message = friendlyYouTubeError(error.message);
+    matchStatus(message);
+    status('');
   } finally {
     $('#match').disabled = selectedBoxes().length === 0;
   }
@@ -181,8 +203,15 @@ $('#create').addEventListener('click', async () => {
 });
 
 window.addEventListener('storage', event => {
-  if (event.key === 'ukcp-google-connected') status('Google connected. You can now find YouTube matches.');
+  if (event.key === 'ukcp-google-connected') {
+    matchStatus('Google connected. You can now find YouTube matches.', true);
+    status('Google connected.');
+  }
 });
 
 restoreState();
-if (new URLSearchParams(location.search).has('connected')) status('Google connected. You can now find YouTube matches.');
+refreshConnectionStatus();
+if (new URLSearchParams(location.search).has('connected')) {
+  matchStatus('Google connected. You can now find YouTube matches.', true);
+  status('Google connected.');
+}
