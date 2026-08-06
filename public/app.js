@@ -1,11 +1,188 @@
-const $ = s => document.querySelector(s); const state = { tracks: [], matches: [] };
-const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-$('#month').innerHTML = months.map((m,i)=>`<option value="${i+1}">${m}</option>`).join('');
-const now = new Date(); $('#day').value=now.getDate(); $('#month').value=now.getMonth()+1; $('#year').value=now.getFullYear();
-function status(text){$('#status').textContent=text} function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function dateValue(){return `${$('#year').value}-${String($('#month').value).padStart(2,'0')}-${String($('#day').value).padStart(2,'0')}`}
-$('#chart-form').addEventListener('submit',async e=>{e.preventDefault();status('Finding that chart…');$('#results').classList.add('hidden');$('#matches-panel').classList.add('hidden');try{const limit=new FormData(e.target).get('limit');const r=await fetch(`/api/chart?date=${dateValue()}&limit=${limit}`);const data=await r.json();if(!r.ok)throw new Error(data.error);state.tracks=data.tracks;$('#week-title').textContent=`${new Date(data.start+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long'})} – ${new Date(data.end+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})}`;$('#tracks').innerHTML=data.tracks.map((t,i)=>`<li class="track"><span class="position">${t.position}</span><span><strong>${esc(t.title)}</strong><small>${esc(t.artist)}</small></span><input aria-label="Select ${esc(t.title)}" type="checkbox" data-i="${i}" checked></li>`).join('');$('#results').classList.remove('hidden');status('');}catch(err){status(err.message)}});
-$('#toggle-all').addEventListener('click',()=>{const boxes=[...document.querySelectorAll('#tracks input')];const select=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=select);$('#toggle-all').textContent=select?'Deselect all':'Select all'});
-$('#match').addEventListener('click',async()=>{const chosen=[...document.querySelectorAll('#tracks input:checked')].map(b=>state.tracks[+b.dataset.i]);if(!chosen.length)return status('Select at least one song.');status(`Matching 1 of ${chosen.length}…`);state.matches=[];try{for(let i=0;i<chosen.length;i++){status(`Matching ${i+1} of ${chosen.length}…`);const r=await fetch(`/api/youtube-search?q=${encodeURIComponent(chosen[i].artist+' '+chosen[i].title+' official audio')}`);const data=await r.json();if(!r.ok)throw new Error(data.error);state.matches.push({track:chosen[i],items:data.items});}$('#matches').innerHTML=state.matches.map((m,i)=>`<div class="match"><strong>${m.track.position}. ${esc(m.track.title)} — ${esc(m.track.artist)}</strong><select data-match="${i}">${m.items.map(v=>`<option value="${esc(v.id)}">${esc(v.title)} — ${esc(v.channel)}</option>`).join('')}</select></div>`).join('');$('#matches-panel').classList.remove('hidden');status('');}catch(err){status(err.message+(err.message.includes('connection')?' — use Connect Google first.':''))}});
-$('#create').addEventListener('click',async()=>{const ids=[...document.querySelectorAll('[data-match]')].map(s=>s.value).filter(Boolean);status('Creating your private playlist…');try{const r=await fetch('/api/playlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({videoIds:ids,title:`UK Singles Chart — ${$('#week-title').textContent}`})});const data=await r.json();if(!r.ok)throw new Error(data.error);status('Playlist created. Opening YouTube Music…');location.href=data.url}catch(err){status(err.message)}});
-if(new URLSearchParams(location.search).has('connected'))status('Google connected. You can now find YouTube matches.');
+const $ = selector => document.querySelector(selector);
+const state = { tracks: [], matches: [], start: '', end: '' };
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const savedStateKey = 'ukcp-saved-chart';
+const quotaKey = 'ukcp-youtube-searches';
+
+$('#month').innerHTML = months.map((month, index) => `<option value="${index + 1}">${month}</option>`).join('');
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+}
+
+function status(text) {
+  $('#status').textContent = text;
+}
+
+function dateValue() {
+  return `${$('#year').value}-${String($('#month').value).padStart(2, '0')}-${String($('#day').value).padStart(2, '0')}`;
+}
+
+function formatWeek(start, end) {
+  return `${new Date(`${start}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} – ${new Date(`${end}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
+}
+
+function quotaDay() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
+function quotaUsage() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(quotaKey));
+    return saved?.day === quotaDay() ? Math.max(0, Number(saved.used) || 0) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function recordSearch() {
+  const used = quotaUsage() + 1;
+  localStorage.setItem(quotaKey, JSON.stringify({ day: quotaDay(), used }));
+  return used;
+}
+
+function selectedBoxes() {
+  return [...document.querySelectorAll('#tracks input:checked')];
+}
+
+function updateSelectionSummary() {
+  const selected = selectedBoxes().length;
+  const used = quotaUsage();
+  const remaining = Math.max(0, 100 - used);
+  $('#search-usage').textContent = `${selected} track${selected === 1 ? '' : 's'} selected · ${selected} YouTube search${selected === 1 ? '' : 'es'} needed · approximately ${remaining} remaining today on this device`;
+  $('#match').disabled = selected === 0;
+  document.querySelectorAll('.selection-preset').forEach(button => button.classList.toggle('active', Number(button.dataset.count) === selected && selectedBoxes().every((box, index) => Number(box.dataset.i) === index)));
+  saveChart();
+}
+
+function saveChart() {
+  try {
+    localStorage.setItem(savedStateKey, JSON.stringify({
+      day: $('#day').value,
+      month: $('#month').value,
+      year: $('#year').value,
+      tracks: state.tracks,
+      start: state.start,
+      end: state.end,
+      selected: selectedBoxes().map(box => Number(box.dataset.i))
+    }));
+  } catch { /* The app still works if private browsing blocks storage. */ }
+}
+
+function renderChart(tracks, start, end, selected = null) {
+  state.tracks = tracks;
+  state.start = start;
+  state.end = end;
+  const chosen = selected === null ? new Set(tracks.slice(0, 10).map((_, index) => index)) : new Set(selected);
+  $('#week-title').textContent = formatWeek(start, end);
+  $('#tracks').innerHTML = tracks.map((track, index) => `<li class="track"><span class="position">${track.position}</span><span><strong>${esc(track.title)}</strong><small>${esc(track.artist)}</small></span><input aria-label="Select ${esc(track.title)}" type="checkbox" data-i="${index}" ${chosen.has(index) ? 'checked' : ''}></li>`).join('');
+  $('#results').classList.remove('hidden');
+  $('#matches-panel').classList.add('hidden');
+  updateSelectionSummary();
+}
+
+function restoreState() {
+  const now = new Date();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(savedStateKey)); } catch { /* Use today's date. */ }
+  $('#day').value = saved?.day || now.getDate();
+  $('#month').value = saved?.month || now.getMonth() + 1;
+  $('#year').value = saved?.year || now.getFullYear();
+  if (Array.isArray(saved?.tracks) && saved.tracks.length && saved.start && saved.end) renderChart(saved.tracks, saved.start, saved.end, Array.isArray(saved.selected) ? saved.selected : null);
+}
+
+function friendlyYouTubeError(message) {
+  if (/quota|dailyLimitExceeded|rateLimitExceeded/i.test(message)) return 'Today’s YouTube search allowance has been reached. You can still explore historical charts; playlist matching will be available again after the daily reset.';
+  if (/Google connection required|401/i.test(message)) return 'Connect Google before finding YouTube matches.';
+  return message;
+}
+
+$('#chart-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter || $('#chart-form button');
+  button.disabled = true;
+  status('Finding that Top 20…');
+  $('#matches-panel').classList.add('hidden');
+  try {
+    const response = await fetch(`/api/chart?date=${dateValue()}&limit=20`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    renderChart(data.tracks, data.start, data.end);
+    status('');
+  } catch (error) {
+    status(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelectorAll('.selection-preset').forEach(button => button.addEventListener('click', () => {
+  const count = Number(button.dataset.count);
+  document.querySelectorAll('#tracks input').forEach((box, index) => { box.checked = index < count; });
+  updateSelectionSummary();
+}));
+
+$('#clear-all').addEventListener('click', () => {
+  document.querySelectorAll('#tracks input').forEach(box => { box.checked = false; });
+  updateSelectionSummary();
+});
+
+$('#tracks').addEventListener('change', updateSelectionSummary);
+['day', 'month', 'year'].forEach(id => $(`#${id}`).addEventListener('input', saveChart));
+
+$('#match').addEventListener('click', async () => {
+  const chosen = selectedBoxes().map(box => state.tracks[Number(box.dataset.i)]);
+  if (!chosen.length) return status('Select at least one song.');
+  $('#match').disabled = true;
+  state.matches = [];
+  try {
+    for (let index = 0; index < chosen.length; index++) {
+      status(`Matching ${index + 1} of ${chosen.length}…`);
+      recordSearch();
+      updateSelectionSummary();
+      const response = await fetch(`/api/youtube-search?q=${encodeURIComponent(`${chosen[index].artist} ${chosen[index].title} official audio`)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      state.matches.push({ track: chosen[index], items: data.items });
+    }
+    $('#matches').innerHTML = state.matches.map((match, index) => `<div class="match"><strong>${match.track.position}. ${esc(match.track.title)} — ${esc(match.track.artist)}</strong><select data-match="${index}">${match.items.map(video => `<option value="${esc(video.id)}">${esc(video.title)} — ${esc(video.channel)}</option>`).join('')}</select></div>`).join('');
+    $('#playlist-success').classList.add('hidden');
+    $('#create').classList.remove('hidden');
+    $('#matches-panel').classList.remove('hidden');
+    status('');
+    $('#matches-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (error) {
+    status(friendlyYouTubeError(error.message));
+  } finally {
+    $('#match').disabled = selectedBoxes().length === 0;
+  }
+});
+
+$('#create').addEventListener('click', async () => {
+  const ids = [...document.querySelectorAll('[data-match]')].map(select => select.value).filter(Boolean);
+  const playlistWindow = window.open('', '_blank');
+  $('#create').disabled = true;
+  status('Creating your private playlist…');
+  try {
+    const response = await fetch('/api/playlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoIds: ids, title: `UK Singles Chart — ${$('#week-title').textContent}` }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    $('#open-playlist').href = data.url;
+    $('#playlist-success').classList.remove('hidden');
+    $('#create').classList.add('hidden');
+    status('Playlist created successfully.');
+    if (playlistWindow) playlistWindow.location = data.url;
+  } catch (error) {
+    if (playlistWindow) playlistWindow.close();
+    status(friendlyYouTubeError(error.message));
+  } finally {
+    $('#create').disabled = false;
+  }
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === 'ukcp-google-connected') status('Google connected. You can now find YouTube matches.');
+});
+
+restoreState();
+if (new URLSearchParams(location.search).has('connected')) status('Google connected. You can now find YouTube matches.');
