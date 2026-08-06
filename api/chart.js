@@ -12,16 +12,21 @@ function clean(text) {
 }
 
 function parseChart(html, limit) {
-  const blocks = [...html.matchAll(/(?:Number|position)[^0-9]{0,100}(\d{1,3})([\s\S]{0,6000}?)(?=(?:Number|position)[^0-9]{0,100}\d{1,3}|$)/gi)];
   const tracks = [];
-  for (const match of blocks) {
-    const position = Number(match[1]);
-    if (position < 1 || position > 100 || tracks.some(x => x.position === position)) continue;
-    const block = match[2];
-    const imageAlt = block.match(/alt=["']([^"']+) cover art/i)?.[1];
-    const headings = [...block.matchAll(/<(?:h\d|a)[^>]*>([\s\S]*?)<\/(?:h\d|a)>/gi)].map(x => clean(x[1])).filter(x => x.length > 1 && x.length < 160);
-    const title = imageAlt ? clean(imageAlt) : headings.find(x => !/^(view|buy|listen|share|more)$/i.test(x));
-    const artist = headings.find(x => clean(x).toLowerCase() !== title.toLowerCase() && !/^(view|buy|listen|share|more)$/i.test(x));
+  const itemPattern = /<div class=["'][^"']*\bchart-item\b[^"']*["'][^>]*data-item=["'][^"']+["'][^>]*>([\s\S]*?)(?=<div class=["'][^"']*\bchart-item\b[^"']*["'][^>]*data-item=|$)/gi;
+  for (const item of html.matchAll(itemPattern)) {
+    const block = item[1];
+    const position = Number(block.match(/class=["'][^"']*\bposition\b[^"']*["'][\s\S]{0,700}?<strong>(\d{1,3})<\/strong>/i)?.[1]);
+    if (position < 1 || position > 100 || tracks.some(track => track.position === position)) continue;
+
+    const titleHtml = block.match(/class=["'][^"']*\bchart-name\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)?.[1] || '';
+    const titleParts = [...titleHtml.matchAll(/<span[^>]*>([\s\S]*?)<\/span>/gi)]
+      .map(match => clean(match[1]))
+      .filter(text => text && !/^(new|re)$/i.test(text));
+    const title = titleParts.at(-1) || clean(titleHtml).replace(/^(new|re)\s+/i, '');
+
+    const artistHtml = block.match(/class=["'][^"']*\bchart-artist\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)?.[1] || '';
+    const artist = clean(artistHtml);
     if (title && artist) tracks.push({ position, title, artist });
     if (tracks.length >= limit) break;
   }
