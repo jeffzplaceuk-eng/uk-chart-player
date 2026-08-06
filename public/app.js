@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const state = { tracks: [], matches: [], start: '', end: '' };
+const state = { tracks: [], matches: [], start: '', end: '', source: '' };
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const savedStateKey = 'ukcp-saved-chart';
 const quotaKey = 'ukcp-youtube-searches';
@@ -79,18 +79,25 @@ function saveChart() {
       tracks: state.tracks,
       start: state.start,
       end: state.end,
+      source: state.source,
       selected: selectedBoxes().map(box => Number(box.dataset.i))
     }));
   } catch { /* The app still works if private browsing blocks storage. */ }
 }
 
-function renderChart(tracks, start, end, selected = null) {
+function renderChart(tracks, start, end, source, selected = null) {
   state.tracks = tracks;
   state.start = start;
   state.end = end;
+  state.source = source || '';
   const chosen = selected === null ? new Set(tracks.slice(0, 10).map((_, index) => index)) : new Set(selected);
   $('#week-title').textContent = formatWeek(start, end);
-  $('#tracks').innerHTML = tracks.map((track, index) => `<li class="track"><span class="position">${track.position}</span><span><strong>${esc(track.title)}</strong><small>${esc(track.artist)}</small></span><input aria-label="Select ${esc(track.title)}" type="checkbox" data-i="${index}" ${chosen.has(index) ? 'checked' : ''}></li>`).join('');
+  $('#chart-source').href = state.source;
+  $('#chart-source').classList.toggle('hidden', !state.source);
+  $('#tracks').innerHTML = tracks.map((track, index) => {
+    const doubleA = track.title.includes('/');
+    return `<li class="track"><span class="position">${track.position}</span><span><strong>${esc(track.title)}</strong><small>${esc(track.artist)}</small>${doubleA ? '<em class="double-a">Double A-side — check match</em>' : ''}</span><input aria-label="Select ${esc(track.title)}" type="checkbox" data-i="${index}" ${chosen.has(index) ? 'checked' : ''}></li>`;
+  }).join('');
   $('#results').classList.remove('hidden');
   $('#matches-panel').classList.add('hidden');
   updateSelectionSummary();
@@ -103,7 +110,7 @@ function restoreState() {
   $('#day').value = saved?.day || now.getDate();
   $('#month').value = saved?.month || now.getMonth() + 1;
   $('#year').value = saved?.year || now.getFullYear();
-  if (Array.isArray(saved?.tracks) && saved.tracks.length && saved.start && saved.end) renderChart(saved.tracks, saved.start, saved.end, Array.isArray(saved.selected) ? saved.selected : null);
+  if (Array.isArray(saved?.tracks) && saved.tracks.length && saved.start && saved.end) renderChart(saved.tracks, saved.start, saved.end, saved.source || '', Array.isArray(saved.selected) ? saved.selected : null);
 }
 
 function friendlyYouTubeError(message) {
@@ -112,25 +119,45 @@ function friendlyYouTubeError(message) {
   return message;
 }
 
-$('#chart-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = event.submitter || $('#chart-form button');
+async function loadChart(date, button = $('#chart-form button')) {
   button.disabled = true;
+  $('#previous-week').disabled = true;
+  $('#next-week').disabled = true;
   status('Finding that Top 20…');
   $('#matches-panel').classList.add('hidden');
   try {
-    const response = await fetch(`/api/chart?date=${dateValue()}&limit=20`);
+    const response = await fetch(`/api/chart?date=${date}&limit=20`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    renderChart(data.tracks, data.start, data.end);
+    renderChart(data.tracks, data.start, data.end, data.source);
     await refreshConnectionStatus();
     status('');
   } catch (error) {
     status(error.message);
   } finally {
     button.disabled = false;
+    $('#previous-week').disabled = false;
+    $('#next-week').disabled = false;
   }
+}
+
+$('#chart-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  await loadChart(dateValue(), event.submitter || $('#chart-form button'));
 });
+
+function moveWeek(days) {
+  if (!state.start) return;
+  const date = new Date(`${state.start}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  $('#day').value = date.getUTCDate();
+  $('#month').value = date.getUTCMonth() + 1;
+  $('#year').value = date.getUTCFullYear();
+  loadChart(date.toISOString().slice(0, 10), days < 0 ? $('#previous-week') : $('#next-week'));
+}
+
+$('#previous-week').addEventListener('click', () => moveWeek(-7));
+$('#next-week').addEventListener('click', () => moveWeek(7));
 
 document.querySelectorAll('.selection-preset').forEach(button => button.addEventListener('click', () => {
   const count = Number(button.dataset.count);
@@ -155,16 +182,17 @@ $('#match').addEventListener('click', async () => {
   try {
     for (let index = 0; index < chosen.length; index++) {
       status(`Matching ${index + 1} of ${chosen.length}…`);
-      const response = await fetch(`/api/youtube-search?q=${encodeURIComponent(`${chosen[index].artist} ${chosen[index].title} official audio`)}`);
+      const response = await fetch(`/api/youtube-search?artist=${encodeURIComponent(chosen[index].artist)}&title=${encodeURIComponent(chosen[index].title)}`);
       const data = await response.json();
       if (response.status !== 401) {
         recordSearch();
         updateSelectionSummary();
       }
       if (!response.ok) throw new Error(data.error);
+      if (!Array.isArray(data.items) || !data.items.length) throw new Error(`No suitable YouTube match was found for ${chosen[index].artist} — ${chosen[index].title}.`);
       state.matches.push({ track: chosen[index], items: data.items });
     }
-    $('#matches').innerHTML = state.matches.map((match, index) => `<div class="match"><strong>${match.track.position}. ${esc(match.track.title)} — ${esc(match.track.artist)}</strong><select data-match="${index}">${match.items.map(video => `<option value="${esc(video.id)}">${esc(video.title)} — ${esc(video.channel)}</option>`).join('')}</select></div>`).join('');
+    $('#matches').innerHTML = state.matches.map((match, index) => `<div class="match"><strong>${match.track.position}. ${esc(match.track.title)} — ${esc(match.track.artist)}</strong>${match.track.title.includes('/') ? '<span class="match-note">Double A-side: please check the selected video.</span>' : ''}<select data-match="${index}">${match.items.map(video => `<option value="${esc(video.id)}">${esc(video.title)} — ${esc(video.channel)}</option>`).join('')}</select></div>`).join('');
     $('#playlist-success').classList.add('hidden');
     $('#create').classList.remove('hidden');
     $('#matches-panel').classList.remove('hidden');

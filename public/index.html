@@ -19,7 +19,11 @@
     </section>
     <section id="status" class="status" aria-live="polite"></section>
     <section id="results" class="card hidden">
-      <div class="result-head"><div><p class="eyebrow">Official Singles Chart</p><h2 id="week-title"></h2></div></div>
+      <div class="result-head">
+        <button id="previous-week" class="quiet week-button" aria-label="Previous chart week">‹</button>
+        <div class="week-heading"><p class="eyebrow">Official Singles Chart</p><h2 id="week-title"></h2><a id="chart-source" class="source-link" target="_blank" rel="noopener">Chart source: Official Charts Company</a></div>
+        <button id="next-week" class="quiet week-button" aria-label="Next chart week">›</button>
+      </div>
       <div class="selection-tools" aria-label="Choose playlist tracks">
         <span class="selection-label">Select</span>
         <button class="quiet selection-preset" data-count="1">No. 1</button>
@@ -35,6 +39,7 @@
       <div class="actions"><a class="button quiet" id="connect" href="/api/auth-start" target="_blank">Connect Google</a><button id="match" class="primary">Find selected tracks</button></div>
     </section>
     <section id="matches-panel" class="card hidden"><h2>Check the YouTube matches</h2><p class="muted">Choose the best video for each song before creating your playlist.</p><div id="matches"></div><button id="create" class="primary wide">Create private playlist</button><div id="playlist-success" class="playlist-success hidden"><strong>Playlist created successfully.</strong><a id="open-playlist" class="button quiet wide" target="_blank" rel="noopener">Open in YouTube Music</a></div></section>
+    <footer>UK Chart Player · v1.1.0 · Personal use</footer>
   </main>
   <script src="/app.js"></script>
 </body></html>
