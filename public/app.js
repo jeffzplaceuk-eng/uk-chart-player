@@ -1,5 +1,5 @@
 const $ = selector => document.querySelector(selector);
-const state = { tracks: [], matches: [], start: '', end: '', source: '' };
+const state = { tracks: [], matches: [], start: '', end: '', source: '', previousDate: null, nextDate: null };
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const savedStateKey = 'ukcp-saved-chart';
 const quotaKey = 'ukcp-youtube-searches';
@@ -80,16 +80,20 @@ function saveChart() {
       start: state.start,
       end: state.end,
       source: state.source,
+      previousDate: state.previousDate,
+      nextDate: state.nextDate,
       selected: selectedBoxes().map(box => Number(box.dataset.i))
     }));
   } catch { /* The app still works if private browsing blocks storage. */ }
 }
 
-function renderChart(tracks, start, end, source, selected = null) {
+function renderChart(tracks, start, end, source, selected = null, previousDate = null, nextDate = null) {
   state.tracks = tracks;
   state.start = start;
   state.end = end;
   state.source = source || '';
+  state.previousDate = previousDate;
+  state.nextDate = nextDate;
   const chosen = selected === null ? new Set(tracks.slice(0, 10).map((_, index) => index)) : new Set(selected);
   $('#week-title').textContent = formatWeek(start, end);
   $('#chart-source').href = state.source;
@@ -100,6 +104,8 @@ function renderChart(tracks, start, end, source, selected = null) {
   }).join('');
   $('#results').classList.remove('hidden');
   $('#matches-panel').classList.add('hidden');
+  $('#previous-week').disabled = !state.previousDate;
+  $('#next-week').disabled = !state.nextDate;
   updateSelectionSummary();
 }
 
@@ -110,7 +116,7 @@ function restoreState() {
   $('#day').value = saved?.day || now.getDate();
   $('#month').value = saved?.month || now.getMonth() + 1;
   $('#year').value = saved?.year || now.getFullYear();
-  if (Array.isArray(saved?.tracks) && saved.tracks.length && saved.start && saved.end) renderChart(saved.tracks, saved.start, saved.end, saved.source || '', Array.isArray(saved.selected) ? saved.selected : null);
+  if (Array.isArray(saved?.tracks) && saved.tracks.length && saved.start && saved.end) renderChart(saved.tracks, saved.start, saved.end, saved.source || '', Array.isArray(saved.selected) ? saved.selected : null, saved.previousDate || null, saved.nextDate || null);
 }
 
 function friendlyYouTubeError(message) {
@@ -129,15 +135,15 @@ async function loadChart(date, button = $('#chart-form button')) {
     const response = await fetch(`/api/chart?date=${date}&limit=20`);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    renderChart(data.tracks, data.start, data.end, data.source);
+    renderChart(data.tracks, data.start, data.end, data.source, null, data.previousDate, data.nextDate);
     await refreshConnectionStatus();
     status('');
   } catch (error) {
     status(error.message);
   } finally {
     button.disabled = false;
-    $('#previous-week').disabled = false;
-    $('#next-week').disabled = false;
+    $('#previous-week').disabled = !state.previousDate;
+    $('#next-week').disabled = !state.nextDate;
   }
 }
 
@@ -147,13 +153,13 @@ $('#chart-form').addEventListener('submit', async event => {
 });
 
 function moveWeek(days) {
-  if (!state.start) return;
-  const date = new Date(`${state.start}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
+  const target = days < 0 ? state.previousDate : state.nextDate;
+  if (!target) return;
+  const date = new Date(`${target}T12:00:00Z`);
   $('#day').value = date.getUTCDate();
   $('#month').value = date.getUTCMonth() + 1;
   $('#year').value = date.getUTCFullYear();
-  loadChart(date.toISOString().slice(0, 10), days < 0 ? $('#previous-week') : $('#next-week'));
+  loadChart(target, days < 0 ? $('#previous-week') : $('#next-week'));
 }
 
 $('#previous-week').addEventListener('click', () => moveWeek(-7));
